@@ -1,5 +1,5 @@
 """
-Parte C, experimento 1: barrido de la excentricidad.
+Experimento 4 (barrido de excentricidad): efecto de e sobre los cuatro métodos.
 
 Para cada excentricidad e (desde órbitas casi circulares hasta e = 0.999) se
 resuelve la ecuación de Kepler con los cuatro métodos y varias anomalías
@@ -13,10 +13,11 @@ medias M repartidas en toda la órbita. Por método y por e se registra:
 Un caso cuenta como fallo si el método no alcanzó la tolerancia, lanzó un
 error aritmético (desborde, etc.) o terminó lejos de la raíz de referencia.
 
-Salidas: tabla en consola, resultados/barrido_excentricidad.csv y
-resultados/barrido_excentricidad.png.
+Criterio de parada de cada método: el de src/metodos.py con tolerancia 1e-10
+(parámetros de src/exp_convergencia.py).
+
+Salidas: tabla en consola y resultados/barrido_excentricidad.png (figura 2x2).
 """
-import csv
 import math
 import statistics
 import time
@@ -29,20 +30,27 @@ from src.exp_convergencia import CARPETA_RES, METODOS, llamar, valores_iniciales
 from src.problema_halley import E_HALLEY, df_kepler, f_kepler
 
 # --- Parámetros ---------------------------------------------------------
+# Excentricidades del barrido (adimensionales), incluida la de Halley
 EXCENTRICIDADES = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95,
                    E_HALLEY, 0.98, 0.99, 0.995, 0.999]
 N_M = 36                  # anomalías medias repartidas uniformemente en (0, 2*pi)
 REPETICIONES = 15         # repeticiones de cada resolución para medir el tiempo
 RONDAS_TIEMPO = 6         # rondas completas de medición; por celda se toma la menor mediana
-TOL_CORRECTO = 1e-6       # distancia máxima a la raíz de referencia para dar el caso por bueno
+TOL_CORRECTO = 1e-6       # distancia máx. a la raíz de referencia para dar el caso por bueno [rad]
 
+# Color y marcador de cada método en la figura
 COLORES = {"Bisección": "#0072B2", "Newton-Raphson": "#E69F00",
            "Secante": "#009E73", "Steffensen": "#D55E00"}
 MARCAS = {"Bisección": "o", "Newton-Raphson": "s", "Secante": "^", "Steffensen": "D"}
 
 
 def anomalias_medias():
-    """M repartidas en (0, 2*pi) más dos valores muy pequeños (los casos difíciles)."""
+    """
+    M repartidas en (0, 2*pi) más dos valores muy pequeños (los casos difíciles).
+
+    Retorna la lista de anomalías medias [rad]: 0.01, N_M valores centrados en
+    cada subintervalo de (0, 2*pi) y 2*pi - 0.01.
+    """
     base = [2.0 * math.pi * (k + 0.5) / N_M for k in range(N_M)]
     return [0.01] + base + [2.0 * math.pi - 0.01]
 
@@ -53,6 +61,12 @@ def raiz_referencia(e, M):
 
     Es independiente de los métodos que se comparan. Usa que la raíz está en
     [M - e, M + e].
+
+    Parámetros:
+        e : excentricidad
+        M : anomalía media [rad]
+
+    Retorna la raíz E* [rad].
     """
     a, b = M - e, M + e
     for _ in range(200):
@@ -61,13 +75,23 @@ def raiz_referencia(e, M):
             b = c
         else:
             a = c
+        # Se para cuando el intervalo mide pocas unidades de redondeo: no se puede afinar más
         if b - a <= 4.0 * math.ulp(c):
             break
     return 0.5 * (a + b)
 
 
 def resolver(nombre, e, M):
-    """Corre un método; devuelve (xk, k, conv) o None si hubo un error aritmético."""
+    """
+    Corre un método con los valores iniciales de src/exp_convergencia.py.
+
+    Parámetros:
+        nombre : nombre del método (uno de METODOS)
+        e      : excentricidad
+        M      : anomalía media [rad]
+
+    Retorna (xk, k, conv), o None si hubo un error aritmético.
+    """
     f = lambda E: f_kepler(E, e, M)
     fp = lambda E: df_kepler(E, e)
     try:
@@ -78,7 +102,16 @@ def resolver(nombre, e, M):
 
 
 def tiempo_resolucion(nombre, e, M):
-    """Mejor tiempo (s) de una resolución entre REPETICIONES intentos."""
+    """
+    Mejor tiempo de una resolución entre REPETICIONES intentos.
+
+    Parámetros:
+        nombre : nombre del método (uno de METODOS)
+        e      : excentricidad
+        M      : anomalía media [rad]
+
+    Retorna el tiempo mínimo [s].
+    """
     mejor = float("inf")
     for _ in range(REPETICIONES):
         t0 = time.perf_counter()
@@ -88,11 +121,24 @@ def tiempo_resolucion(nombre, e, M):
 
 
 def mediana(valores):
+    """
+    Mediana de una lista, tolerando listas vacías.
+
+    Parámetros:
+        valores : lista de números
+
+    Retorna la mediana, o nan si la lista está vacía.
+    """
     return statistics.median(valores) if valores else float("nan")
 
 
 def barrido():
-    """Recorre las excentricidades y devuelve {método: [estadísticas por e]}."""
+    """
+    Recorre las excentricidades y resuelve cada (método, e, M).
+
+    Retorna {método: [estadísticas por e]}, con un diccionario por cada e en
+    el mismo orden de EXCENTRICIDADES.
+    """
     Ms = anomalias_medias()
     datos = {n: [] for n in METODOS}
     casos_buenos = {}         # (método, índice de e) -> lista de M que convergieron
@@ -103,6 +149,7 @@ def barrido():
             for M, Eref in zip(Ms, refs):
                 res = resolver(nombre, e, M)
                 bueno = False
+                # Fallo: error aritmético, no alcanzó la tolerancia o convergió a otro punto
                 if res is not None:
                     xk, k, conv = res
                     bueno = (conv == 1 and xk is not None and math.isfinite(xk)
@@ -132,6 +179,10 @@ def medir_tiempos(datos, casos_buenos):
     Se hacen varias rondas completas sobre todo el barrido y por celda se
     queda la menor mediana: así una ráfaga de ruido del sistema (otros
     procesos usando la CPU) no contamina una celda entera.
+
+    Parámetros:
+        datos        : estadísticas de barrido(); se completa "tiempo_us" en sitio
+        casos_buenos : {(método, índice de e): lista de M en que el método convergió}
     """
     mejor = {}
     for _ in range(RONDAS_TIEMPO):
@@ -147,7 +198,12 @@ def medir_tiempos(datos, casos_buenos):
 
 
 def imprimir_tabla(datos):
-    """Tabla en consola: iteraciones medianas (y fallos) por método y excentricidad."""
+    """
+    Tabla en consola: iteraciones medianas (y fallos) por método y excentricidad.
+
+    Parámetros:
+        datos : estadísticas devueltas por barrido()
+    """
     print("\n" + "=" * 90)
     print("BARRIDO DE EXCENTRICIDAD: iteraciones mediana/peor caso (entre paréntesis, % de fallos)")
     print("=" * 90)
@@ -171,22 +227,15 @@ def imprimir_tabla(datos):
         print(f"{e:8.4f} " + " ".join(celdas))
 
 
-def guardar_csv(datos):
-    """Guarda todas las estadísticas en resultados/barrido_excentricidad.csv."""
-    ruta = CARPETA_RES / "barrido_excentricidad.csv"
-    campos = ["metodo", "e", "casos", "fallos", "pct_fallos", "iter_mediana",
-              "iter_max", "tiempo_us", "error_mediano"]
-    with open(ruta, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=campos)
-        w.writeheader()
-        for nombre in METODOS:
-            for d in datos[nombre]:
-                w.writerow({"metodo": nombre, **{c: d[c] for c in campos[1:]}})
-    print(f"\nTabla guardada: {ruta}")
-
-
 def graficar(datos):
-    """Figura 2x2: iteraciones, tiempo, error verdadero y porcentaje de fallos vs e."""
+    """
+    Figura 2x2 frente a e: iteraciones, tiempo, error verdadero e iteraciones del peor caso.
+
+    Guarda resultados/barrido_excentricidad.png.
+
+    Parámetros:
+        datos : estadísticas devueltas por barrido()
+    """
     x = list(range(len(EXCENTRICIDADES)))
     etiquetas = [f"{e:g}" if e != E_HALLEY else f"{e:.3f}\n(Halley)" for e in EXCENTRICIDADES]
     paneles = [
@@ -223,11 +272,14 @@ def graficar(datos):
 
 
 def experimento_barrido():
-    """Corre el barrido de excentricidad, lo imprime y guarda el CSV y la figura."""
+    """
+    Corre el barrido de excentricidad, imprime la tabla y guarda la figura.
+
+    Retorna las estadísticas de barrido().
+    """
     datos = barrido()
     imprimir_tabla(datos)
     CARPETA_RES.mkdir(exist_ok=True)
-    guardar_csv(datos)
     graficar(datos)
     return datos
 

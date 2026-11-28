@@ -1,10 +1,16 @@
 """
-Experimento de los métodos numéricos y su orden de convergencia.
+Experimento 3 (convergencia): los métodos numéricos y su orden de convergencia.
 
 Resuelve la ecuación de Kepler del cometa Halley (t = 7.5 años desde el
 perihelio) con los cuatro métodos, imprime nombre, valores iniciales,
 iteraciones, aproximación, error y tiempo, y estima el orden de
 convergencia p de cada método a partir de su historial de aproximaciones.
+
+Criterio de parada: el de cada método (ver src/metodos.py) con tolerancia
+TOLERANCIA y como máximo MAX_ITER (MAX_ITER_BIS en la Bisección) iteraciones.
+
+Salidas: resultados en consola y resultados/convergencia_metodos.png
+(error |E_k - E*| por iteración de los cuatro métodos).
 """
 import math
 import time
@@ -19,13 +25,14 @@ from src.metodos import biseccion, newton_raphson, secante, steffensen
 from src.problema_halley import E_HALLEY, df_kepler, f_kepler, tiempo_a_anomalia_media
 
 # --- Parámetros ---------------------------------------------------------
-TOLERANCIA = 1e-10        # tolerancia de parada de todos los métodos
+TOLERANCIA = 1e-10        # tolerancia de parada de todos los métodos [rad]
 MAX_ITER = 100            # máximo de iteraciones (Newton, Secante, Steffensen)
 MAX_ITER_BIS = 200        # máximo de iteraciones de la Bisección
 REPETICIONES = 200        # repeticiones por método para medir el tiempo
 
-CARPETA_RES = Path(__file__).resolve().parent.parent / "resultados"
-METODOS = ["Bisección", "Newton-Raphson", "Secante", "Steffensen"]
+CARPETA_RES = Path(__file__).resolve().parent.parent / "resultados"   # carpeta de salidas
+METODOS = ["Bisección", "Newton-Raphson", "Secante", "Steffensen"]    # orden de ejecución
+# Orden de convergencia teórico de cada método, para comparar con el estimado
 TEORICO = {"Bisección": "1 (lineal, razón ~1/2)", "Newton-Raphson": "2",
            "Secante": "~1.618", "Steffensen": "2"}
 
@@ -36,6 +43,14 @@ def valores_iniciales(nombre, e, M):
 
     La raíz de Kepler siempre está en [M - e, M + e], por eso ese es el
     intervalo de la Bisección. Los demás parten de E0 = M.
+
+    Parámetros:
+        nombre : nombre del método (uno de METODOS)
+        e      : excentricidad
+        M      : anomalía media [rad]
+
+    Retorna (a, b) para la Bisección, (x0, x1) para la Secante y (x0,) para
+    Newton-Raphson y Steffensen.
     """
     if nombre == "Bisección":
         return (M - e, M + e)
@@ -45,7 +60,17 @@ def valores_iniciales(nombre, e, M):
 
 
 def llamar(nombre, f, fp, ini, historial=None):
-    """Ejecuta el método `nombre` con valores iniciales `ini`; devuelve (xk, erk, k, conv)."""
+    """
+    Ejecuta el método `nombre` con valores iniciales `ini`.
+
+    Parámetros:
+        nombre    : nombre del método (uno de METODOS)
+        f, fp     : función y su derivada (fp solo la usa Newton-Raphson)
+        ini       : tupla de valores iniciales, como la de valores_iniciales
+        historial : lista opcional donde se guardan los xk
+
+    Retorna (xk, erk, k, conv).
+    """
     if nombre == "Bisección":
         return biseccion(f, ini[0], ini[1], MAX_ITER_BIS, TOLERANCIA, historial)
     if nombre == "Newton-Raphson":
@@ -56,7 +81,14 @@ def llamar(nombre, f, fp, ini, historial=None):
 
 
 def mostrar_metodo(nombre, e, M):
-    """Corre un método, mide su tiempo e imprime el resultado con el formato del enunciado."""
+    """
+    Corre un método, mide su tiempo e imprime el resultado con el formato del enunciado.
+
+    Parámetros:
+        nombre : nombre del método (uno de METODOS)
+        e      : excentricidad
+        M      : anomalía media [rad]
+    """
     f = lambda E: f_kepler(E, e, M)
     fp = lambda E: df_kepler(E, e)
     ini = valores_iniciales(nombre, e, M)
@@ -80,7 +112,16 @@ def mostrar_metodo(nombre, e, M):
 
 
 def raiz_referencia(e, M, tol=1e-14):
-    """Raíz de referencia: Newton desde E0 = pi, iterado hasta precisión de máquina."""
+    """
+    Raíz de referencia: Newton desde E0 = pi, iterado hasta precisión de máquina.
+
+    Parámetros:
+        e   : excentricidad
+        M   : anomalía media [rad]
+        tol : se detiene cuando el paso de Newton es menor que tol
+
+    Retorna la raíz E* [rad].
+    """
     E = math.pi
     for _ in range(100):
         dE = f_kepler(E, e, M) / df_kepler(E, e)
@@ -94,7 +135,10 @@ def orden_estimado(errs):
     """
     Estima el orden de convergencia con p_k = ln(e_{k+1}/e_k) / ln(e_k/e_{k-1}).
 
-    Parámetro: errs, lista de errores |E_k - E*|. Retorna la última p_k válida.
+    Parámetros:
+        errs : lista de errores |E_k - E*|
+
+    Retorna la última p_k válida, o nan si no hay ninguna.
     """
     ps = []
     for i in range(1, len(errs) - 1):
@@ -106,7 +150,7 @@ def orden_estimado(errs):
 
 
 def experimento_convergencia():
-    """Imprime resultados de los 4 métodos, estima p y guarda convergencia.png."""
+    """Imprime resultados de los 4 métodos, estima p y guarda convergencia_metodos.png."""
     e = E_HALLEY
     M = tiempo_a_anomalia_media(7.5)
     f = lambda E: f_kepler(E, e, M)
@@ -139,6 +183,7 @@ def experimento_convergencia():
         else:
             est = f"p estimado = {orden_estimado(util):.2f}"
         print(f"  {nombre:15s} teórico: {TEORICO[nombre]:22s} {est}")
+        # Se acota en 1e-17 para que un error exactamente 0 no rompa la escala logarítmica
         ax.semilogy(range(1, len(errs) + 1), np.maximum(errs, 1e-17), "o-", ms=3, label=nombre)
 
     ax.set_xlabel("iteración k")
@@ -148,7 +193,7 @@ def experimento_convergencia():
     ax.legend()
     fig.tight_layout()
     CARPETA_RES.mkdir(exist_ok=True)
-    ruta = CARPETA_RES / "convergencia.png"
+    ruta = CARPETA_RES / "convergencia_metodos.png"
     fig.savefig(ruta, dpi=200)
     plt.close(fig)
     print(f"\nFigura guardada: {ruta}")

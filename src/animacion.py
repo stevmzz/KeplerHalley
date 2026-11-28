@@ -1,5 +1,5 @@
 """
-Parte C, experimento 2: animación 2D de la órbita del cometa Halley.
+Experimento 5 (órbita y animación): animación 2D de la órbita del cometa Halley.
 
 Para cada instante t (igualmente espaciados en el tiempo, medidos desde el
 perihelio) se calcula M = 2*pi*t/T, se resuelve la ecuación de Kepler con
@@ -10,11 +10,13 @@ Como los instantes son equiespaciados, los puntos de la estela se agolpan cerca
 del afelio (el cometa es lento) y se separan cerca del perihelio (es rápido):
 es la segunda ley de Kepler hecha visible.
 
+Criterio de parada de Newton: |E_{k+1} - E_k| < TOL_ANIMACION, máximo 100 iteraciones.
+
 Salidas en resultados/:
-    orbita_halley.gif        animación (siempre)
-    orbita_halley.mp4        animación en MP4 (solo si ffmpeg está instalado)
-    orbita_halley.png        órbita completa con todos los instantes
-    captura_halley_*.png     cuatro capturas para la presentación
+    orbita_halley.png              órbita completa con todos los instantes
+    captura_perihelio.png          captura en el perihelio (t = 0)
+    captura_afelio.png             captura en el afelio (t = T/2)
+    animacion_orbita_halley.mp4    animación en MP4 (solo si ffmpeg está instalado)
 """
 import math
 import shutil
@@ -23,7 +25,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.animation import FFMpegWriter, FuncAnimation, PillowWriter
+from matplotlib.animation import FFMpegWriter, FuncAnimation
 
 from src.exp_convergencia import CARPETA_RES
 from src.metodos import newton_raphson
@@ -33,10 +35,11 @@ from src.problema_halley import (A_HALLEY, E_HALLEY, Q_HALLEY, T_HALLEY, df_kepl
 # --- Parámetros ---------------------------------------------------------
 N_FRAMES = 300            # instantes equiespaciados en una órbita completa
 FPS = 24                  # cuadros por segundo de la animación
-TOL_ANIMACION = 1e-12     # tolerancia de Newton al ubicar el cometa
-FRACCIONES_CAPTURA = [0.01, 0.25, 0.50, 0.75]   # fracción del período de cada captura
-UA_A_KM = 149597870.7
-SEG_POR_ANIO = 365.25 * 86400.0
+TOL_ANIMACION = 1e-12     # tolerancia de Newton al ubicar el cometa [rad]
+# Capturas estáticas: (nombre del archivo, fracción del período desde el perihelio)
+FRACCIONES_CAPTURA = [("perihelio", 0.0), ("afelio", 0.5)]
+UA_A_KM = 149597870.7               # kilómetros por unidad astronómica [km/UA]
+SEG_POR_ANIO = 365.25 * 86400.0     # segundos por año juliano [s/año]
 # Radios medios de las órbitas de referencia [UA]
 # (nombre, radio, color, ángulo en grados donde se coloca el rótulo)
 PLANETAS = [("Tierra", 1.0, "#2a7ab9", 40), ("Júpiter", 5.2, "#b8741a", 40),
@@ -51,6 +54,12 @@ def anomalia_excentrica(t, e=E_HALLEY):
     (f es creciente y convexa en [E*, pi]). Para M en (pi, 2*pi) se usa la
     simetría E(2*pi - M) = 2*pi - E(M). Así la animación nunca falla,
     aunque e esté cerca de 1.
+
+    Parámetros:
+        t : tiempo desde el perihelio [años]
+        e : excentricidad
+
+    Retorna la anomalía excéntrica E [rad], en [0, 2*pi).
     """
     M = tiempo_a_anomalia_media(t) % (2.0 * math.pi)
     reflejar = M > math.pi
@@ -65,7 +74,15 @@ def anomalia_excentrica(t, e=E_HALLEY):
 
 
 def trayectoria(n_frames=N_FRAMES):
-    """Calcula tiempos, posiciones, distancia al Sol y rapidez en cada instante."""
+    """
+    Calcula tiempos, posiciones, distancia al Sol y rapidez en cada instante.
+
+    Parámetros:
+        n_frames : cantidad de instantes equiespaciados en un período
+
+    Retorna (ts, xs, ys, rs, vs) como arreglos de numpy: tiempo [años],
+    posición x, y [UA], distancia al Sol [UA] y rapidez [km/s].
+    """
     ts = [T_HALLEY * k / n_frames for k in range(n_frames)]
     xs, ys, rs, vs = [], [], [], []
     for t in ts:
@@ -81,7 +98,15 @@ def trayectoria(n_frames=N_FRAMES):
 
 
 def _dibujar_fondo(ax, lim_x, lim_y, planetas):
-    """Órbita de Halley, Sol y órbitas de referencia en un eje."""
+    """
+    Órbita de Halley, Sol y órbitas de referencia en un eje.
+
+    Parámetros:
+        ax       : eje de matplotlib donde se dibuja
+        lim_x    : límites (min, max) del eje x [UA]
+        lim_y    : límites (min, max) del eje y [UA]
+        planetas : lista de (nombre, radio [UA], color, ángulo del rótulo [grados])
+    """
     Es = np.linspace(0.0, 2.0 * math.pi, 800)
     ax.plot(A_HALLEY * (np.cos(Es) - E_HALLEY),
             A_HALLEY * math.sqrt(1.0 - E_HALLEY ** 2) * np.sin(Es),
@@ -102,7 +127,14 @@ def _dibujar_fondo(ax, lim_x, lim_y, planetas):
 
 
 def crear_figura(datos):
-    """Crea la figura y devuelve (fig, función actualizar(i))."""
+    """
+    Crea la figura con la órbita completa y un zoom del sistema solar interior.
+
+    Parámetros:
+        datos : tupla (ts, xs, ys, rs, vs) devuelta por trayectoria()
+
+    Retorna (fig, actualizar), donde actualizar(i) dibuja el estado del instante i.
+    """
     ts, xs, ys, rs, vs = datos
     fig = plt.figure(figsize=(11, 4.2))
     gs = fig.add_gridspec(1, 2, width_ratios=[2.6, 1.0], wspace=0.14,
@@ -135,7 +167,12 @@ def crear_figura(datos):
 
 
 def generar_animacion(n_frames=N_FRAMES):
-    """Genera la animación, la figura completa y las capturas en resultados/."""
+    """
+    Genera la figura completa, las capturas y la animación en resultados/.
+
+    Parámetros:
+        n_frames : cantidad de instantes equiespaciados en un período
+    """
     CARPETA_RES.mkdir(exist_ok=True)
     datos = trayectoria(n_frames)
     ts, xs, ys, rs, vs = datos
@@ -150,10 +187,10 @@ def generar_animacion(n_frames=N_FRAMES):
     fig, actualizar = crear_figura(datos)
 
     # Capturas estáticas para la presentación
-    for frac in FRACCIONES_CAPTURA:
+    for nombre, frac in FRACCIONES_CAPTURA:
         i = min(int(frac * n_frames), n_frames - 1)
         actualizar(i)
-        ruta = CARPETA_RES / f"captura_halley_{int(round(frac * 100)):02d}.png"
+        ruta = CARPETA_RES / f"captura_{nombre}.png"
         fig.savefig(ruta, dpi=200)
         print(f"  Captura guardada: {ruta}")
     actualizar(n_frames - 1)
@@ -161,16 +198,15 @@ def generar_animacion(n_frames=N_FRAMES):
     fig.savefig(ruta, dpi=200)
     print(f"  Órbita completa guardada: {ruta}")
 
-    anim = FuncAnimation(fig, actualizar, frames=n_frames, interval=1000.0 / FPS, blit=False)
-    ruta_gif = CARPETA_RES / "orbita_halley.gif"
-    anim.save(ruta_gif, writer=PillowWriter(fps=FPS), dpi=70)
-    print(f"  Animación guardada: {ruta_gif}")
+    # La animación solo se crea si se va a guardar: sin ffmpeg, matplotlib advertiría
+    # que se descartó una animación sin renderizar
     if shutil.which("ffmpeg"):
-        ruta_mp4 = CARPETA_RES / "orbita_halley.mp4"
+        anim = FuncAnimation(fig, actualizar, frames=n_frames, interval=1000.0 / FPS, blit=False)
+        ruta_mp4 = CARPETA_RES / "animacion_orbita_halley.mp4"
         anim.save(ruta_mp4, writer=FFMpegWriter(fps=FPS, bitrate=2500), dpi=100)
         print(f"  Animación guardada: {ruta_mp4}")
     else:
-        print("  (ffmpeg no está instalado: se omite el MP4, el GIF ya se guardó)")
+        print("  (ffmpeg no está instalado: se omite la animación en MP4)")
     plt.close(fig)
 
 
